@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>PDF to TXT OCR</title>
+    <script src="js/pdf.min.js"></script>
+    <script>
+      pdfjsLib.GlobalWorkerOptions.workerSrc = "js/pdf.worker.min.js";
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js"></script>
+    <style>
+      body {
+        font-family: sans-serif;
+        margin: 20px;
+      }
+      #log {
+        white-space: pre-wrap;
+        max-height: 300px;
+        overflow-y: auto;
+        border: 1px solid #ddd;
+        padding: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>Upload PDF to extract text</h2>
+    <input type="file" id="pdfInput" accept="application/pdf" />
+    <button id="startBtn">Start OCR</button>
+    <pre id="log"></pre>
+
+    <script>
+      const logEl = document.getElementById("log");
+      const log = (msg) => {
+        logEl.textContent += msg + "\n";
+      };
+
+      document.getElementById("startBtn").addEventListener("click", async () => {
+        const fileInput = document.getElementById("pdfInput");
+        if (!fileInput.files[0]) return alert("Please upload a PDF");
+
+        const file = fileInput.files[0];
+        const arrayBuffer = await file.arrayBuffer();
+
+        log("Loading PDF...");
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        const totalPages = pdf.numPages;
+        log(`PDF loaded: ${totalPages} page(s)`);
+
+        let fullText = "";
+
+        const worker = await Tesseract.createWorker("eng");
+
+        for (let i = 1; i <= totalPages; i++) {
+          const page = await pdf.getPage(i);
+          const viewport = page.getViewport({ scale: 2 });
+
+          const canvas = document.createElement("canvas");
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+
+          log(`OCR page ${i}/${totalPages}...`);
+          const {
+            data: { text },
+          } = await worker.recognize(canvas);
+          fullText += text + "\n\n";
+
+          canvas.width = 0;
+          canvas.height = 0;
+          canvas.remove();
+        }
+
+        await worker.terminate();
+
+        const blob = new Blob([fullText], { type: "text/plain" });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = file.name.replace(/\.pdf$/, ".txt");
+        link.click();
+
+        log("✅ OCR complete!");
+      });
+    </script>
+  </body>
+</html>
